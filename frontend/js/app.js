@@ -109,10 +109,6 @@ const STEPS = [
         </select>
       </div>
       <div class="form-group">
-        <label>Is the asset directly internet-facing?</label>
-        ${boolToggle('internetFacing')}
-      </div>
-      <div class="form-group">
         <label>System / Technology Types
           <span class="hint">Select all that apply</span>
         </label>
@@ -131,16 +127,16 @@ const STEPS = [
         </div>
       </div>
       <div class="form-group">
-        <label>Is the asset custom-developed (in-house code)?</label>
-        ${boolToggle('customDeveloped')}
+        <label>Is the asset custom-developed (in-house code)? <span class="required">*</span></label>
+        ${answerToggle('customDeveloped')}
       </div>
       <div class="form-group">
-        <label>Does the asset integrate with third-party systems?</label>
-        ${boolToggle('thirdPartyIntegrations')}
+        <label>Does the asset integrate with third-party systems? <span class="required">*</span></label>
+        ${answerToggle('thirdPartyIntegrations')}
       </div>
       <div class="form-group">
-        <label>Have there been significant changes to the asset recently?</label>
-        ${boolToggle('recentChanges')}
+        <label>Have there been significant changes to the asset recently? <span class="required">*</span></label>
+        ${answerToggle('recentChanges')}
       </div>
     `
   },
@@ -191,8 +187,8 @@ const STEPS = [
     badge: 'Step 5 of 5',
     fields: () => `
       <div class="form-group">
-        <label>Are existing security controls in place for this asset?</label>
-        ${boolToggle('existingSecurityControls')}
+        <label>Are existing security controls in place for this asset? <span class="required">*</span></label>
+        ${answerToggle('existingSecurityControls')}
       </div>
       <div class="form-group">
         <label>Additional Context
@@ -205,7 +201,11 @@ const STEPS = [
 ];
 
 // ─── Helpers ──────────────────────────────────────────────────
-function val(key) { return state.formData[key] || ''; }
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function val(key) { return esc(state.formData[key] || ''); }
 
 function option(value, label) {
   const selected = [
@@ -240,6 +240,13 @@ function boolToggle(key) {
       <button type="button" class="toggle-btn ${noClass}"  data-key="${key}" data-value="false">No</button>
     </div>
   `;
+}
+
+/** Mandatory question with an explicit "Not sure", which the backend evaluates as the less favourable case. */
+function answerToggle(key) {
+  const btn = (value, label, cls) =>
+    `<button type="button" class="toggle-btn ${state.formData[key] === value ? cls : ''}" data-key="${key}" data-value="${value}">${label}</button>`;
+  return `<div class="toggle-group">${btn('YES', 'Yes', 'selected-yes')}${btn('NO', 'No', 'selected-no')}${btn('UNKNOWN', 'Not sure', 'selected-no')}</div>`;
 }
 
 function showToast(message, type = 'info') {
@@ -334,10 +341,10 @@ function renderHistory() {
         <div class="history-list">
           ${state.historyItems.map(item => `
             <div class="history-item">
-              <div class="history-item-name">${item.assetName}</div>
+              <div class="history-item-name">${esc(item.assetName)}</div>
               <div class="history-item-meta">
                 ${item.assetType.replace(/_/g,' ')} &middot;
-                ${item.department} &middot;
+                ${esc(item.department)} &middot;
                 ${new Date(item.createdAt).toLocaleDateString()}
               </div>
               <div class="history-item-badge">
@@ -372,7 +379,9 @@ function bindStepEvents() {
 
   document.querySelectorAll('.toggle-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      state.formData[btn.dataset.key] = btn.dataset.value === 'true';
+      const v = btn.dataset.value;
+      saveInputs(); // keep ticked boxes and typed text, because render() rebuilds the step
+      state.formData[btn.dataset.key] = v === 'true' ? true : v === 'false' ? false : v;
       render();
     });
   });
@@ -388,9 +397,7 @@ function bindStepEvents() {
   });
 }
 
-function collectStep() {
-  const step = STEPS[state.currentStep];
-
+function saveInputs() {
   document.querySelectorAll('#step-form input[type="text"]').forEach(i => {
     state.formData[i.id] = i.value.trim();
   });
@@ -407,6 +414,12 @@ function collectStep() {
     if (cb.checked) groups[cb.name].push(cb.value);
   });
   Object.assign(state.formData, groups);
+}
+
+function collectStep() {
+  const step = STEPS[state.currentStep];
+
+  saveInputs();
 
   if (step.id === 'asset-info') {
     if (!state.formData.assetName)  { showToast('Asset name is required.', 'error'); return false; }
@@ -421,6 +434,12 @@ function collectStep() {
   }
   if (step.id === 'technical') {
     if (!state.formData.networkExposure) { showToast('Please select network exposure.', 'error'); return false; }
+    if (!state.formData.customDeveloped || !state.formData.thirdPartyIntegrations || !state.formData.recentChanges) {
+      showToast('Please answer every question, or choose "Not sure".', 'error'); return false;
+    }
+  }
+  if (step.id === 'controls') {
+    if (!state.formData.existingSecurityControls) { showToast('Please answer the question on security controls, or choose "Not sure".', 'error'); return false; }
   }
   return true;
 }
@@ -457,12 +476,11 @@ function buildPayload() {
     systemTypes:              f.systemTypes || [],
     businessImpact:           f.businessImpact,
     availabilityRequirement:  f.availabilityRequirement,
-    internetFacing:           f.internetFacing === true,
-    thirdPartyIntegrations:   f.thirdPartyIntegrations === true,
-    customDeveloped:          f.customDeveloped === true,
-    recentChanges:            f.recentChanges === true,
+    thirdPartyIntegrations: f.thirdPartyIntegrations,
+    customDeveloped: f.customDeveloped,
+    recentChanges: f.recentChanges,
     previouslyAssessed:       f.previouslyAssessed === true,
-    existingSecurityControls: f.existingSecurityControls === true,
+    existingSecurityControls: f.existingSecurityControls,
     additionalContext:        f.additionalContext || ''
   };
 }

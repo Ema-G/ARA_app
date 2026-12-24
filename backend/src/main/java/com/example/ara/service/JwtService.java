@@ -4,6 +4,7 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
@@ -20,6 +21,14 @@ public class JwtService {
 
     @Value("${ara.jwt.expiration-ms}")
     private long expirationMs;
+
+    /** Refuse to start with a missing or weak key instead of failing on the first login. */
+    @PostConstruct
+    void validateSecret() {
+        if (secret == null || secret.isBlank() || Decoders.BASE64.decode(secret).length < 32) {
+            throw new IllegalStateException("JWT_SECRET must be set to a base64-encoded key of at least 256 bits");
+        }
+    }
 
     public String generateToken(UserDetails userDetails) {
         return Jwts.builder()

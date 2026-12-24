@@ -4,6 +4,7 @@ import com.example.ara.model.Assessment;
 import com.example.ara.model.Assessment.*;
 import com.example.ara.model.ScopeResult;
 import com.example.ara.model.ScopeResult.ScopeItem;
+import com.example.ara.model.ScopeResult.ScoreFactor;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -34,8 +35,12 @@ public class ScopeEvaluationService {
         applySocialEngineeringRules(assessment, items);
 
         result.setScopeItems(items);
-        result.setRiskRating(computeOverallRisk(assessment));
-        result.setSummary(buildSummary(assessment, items));
+        List<ScoreFactor> factors = computeScoreFactors(assessment);
+        int score = factors.stream().mapToInt(ScoreFactor::getPoints).sum();
+        result.setScoreFactors(factors);
+        result.setRiskScore(score);
+        result.setRiskRating(tierFor(score));
+        result.setSummary(buildSummary(assessment, items, score));
 
         return result;
     }
@@ -47,14 +52,16 @@ public class ScopeEvaluationService {
                     "External Penetration Testing",
                     "CRITICAL",
                     "Asset is internet-facing with " + a.getCriticality() + " criticality — external attack surface must be validated.",
-                    true
+                    true,
+                    "Nmap, Nuclei, Metasploit, Burp Suite"
             ));
         } else if (a.isInternetFacing()) {
             items.add(new ScopeItem(
                     "External Penetration Testing",
                     "HIGH",
                     "Asset is internet-facing and exposed to external threats.",
-                    true
+                    true,
+                    "Nmap, Nuclei, Metasploit, Burp Suite"
             ));
         }
     }
@@ -70,7 +77,8 @@ public class ScopeEvaluationService {
                     "Internal Penetration Testing",
                     a.getCriticality() == CriticalityLevel.CRITICAL ? "CRITICAL" : "HIGH",
                     "Asset is on internal network; insider threat and lateral movement risks apply.",
-                    a.getCriticality() == CriticalityLevel.CRITICAL
+                    a.getCriticality() == CriticalityLevel.CRITICAL,
+                    "Nmap, Metasploit, NetExec"
             ));
         }
     }
@@ -84,7 +92,8 @@ public class ScopeEvaluationService {
                     "Web Application Security Testing (OWASP Top 10)",
                     criticalityToPriority(a.getCriticality()),
                     "Web/mobile application requires OWASP Top 10 assessment including injection, auth, XSS, and CSRF testing.",
-                    a.getCriticality() == CriticalityLevel.CRITICAL || a.getCriticality() == CriticalityLevel.HIGH
+                    a.getCriticality() == CriticalityLevel.CRITICAL || a.getCriticality() == CriticalityLevel.HIGH,
+                    "Burp Suite Professional or OWASP ZAP, sqlmap, Gobuster"
             ));
         }
     }
@@ -99,12 +108,16 @@ public class ScopeEvaluationService {
                     "API Security Testing (OWASP API Top 10)",
                     criticalityToPriority(a.getCriticality()),
                     "API services require testing for broken object level authorization, authentication, and data exposure.",
-                    a.getCriticality() == CriticalityLevel.CRITICAL || a.getCriticality() == CriticalityLevel.HIGH
+                    a.getCriticality() == CriticalityLevel.CRITICAL || a.getCriticality() == CriticalityLevel.HIGH,
+                    "Burp Suite Professional or OWASP ZAP, Postman, ffuf"
             ));
         }
     }
 
     private void applyDatabaseSecurityRules(Assessment a, List<ScopeItem> items) {
+        // Not meaningful for people or physical objects, whatever data they are associated with
+        if (a.getAssetType() == AssetType.PERSONNEL || a.getAssetType() == AssetType.PHYSICAL_ASSET) return;
+
         boolean sensitiveData = a.getDataTypes() != null && (
                 a.getDataTypes().contains(DataClassification.PII)
                         || a.getDataTypes().contains(DataClassification.FINANCIAL)
@@ -118,26 +131,29 @@ public class ScopeEvaluationService {
                     "Database Security Review",
                     sensitiveData && a.getCriticality() == CriticalityLevel.CRITICAL ? "CRITICAL" : "HIGH",
                     "Asset stores sensitive data — database access controls, encryption at rest, and injection protections must be reviewed.",
-                    sensitiveData
+                    sensitiveData,
+                    "Configuration audit, sqlmap, manual review"
             ));
         }
     }
 
     private void applyCodeReviewRules(Assessment a, List<ScopeItem> items) {
-        if (a.isCustomDeveloped()) {
+        if (applies(a.getCustomDeveloped())) {
             items.add(new ScopeItem(
                     "Secure Code Review / SAST",
                     criticalityToPriority(a.getCriticality()),
                     "Custom-developed asset requires static analysis and manual code review for security vulnerabilities.",
-                    a.getCriticality() == CriticalityLevel.CRITICAL || a.getCriticality() == CriticalityLevel.HIGH
+                    a.getCriticality() == CriticalityLevel.CRITICAL || a.getCriticality() == CriticalityLevel.HIGH,
+                    "Semgrep, SonarQube or CodeQL, Checkmarx"
             ));
         }
-        if (a.isCustomDeveloped() && a.isRecentChanges()) {
+        if (applies(a.getCustomDeveloped()) && applies(a.getRecentChanges())) {
             items.add(new ScopeItem(
                     "Change-Driven Security Review",
                     "HIGH",
                     "Recent changes to custom code increase the risk of newly introduced vulnerabilities.",
-                    false
+                    false,
+                    "Review of changes, targeted regression testing"
             ));
         }
     }
@@ -151,7 +167,8 @@ public class ScopeEvaluationService {
                     "Infrastructure & Configuration Review (CIS Benchmarks)",
                     criticalityToPriority(a.getCriticality()),
                     "Infrastructure assets require hardening verification against CIS benchmarks and security baselines.",
-                    false
+                    a.getCriticality() == CriticalityLevel.CRITICAL || a.getCriticality() == CriticalityLevel.HIGH,
+                    "CIS-CAT, OpenSCAP, Lynis"
             ));
         }
     }
@@ -164,7 +181,8 @@ public class ScopeEvaluationService {
                     "Regulatory Compliance Audit",
                     "HIGH",
                     "Asset is subject to: " + frameworks + " — compliance controls must be audited.",
-                    true
+                    true,
+                    "Checklist of the respective framework"
             ));
         }
     }
@@ -177,18 +195,20 @@ public class ScopeEvaluationService {
                     "Data Privacy Assessment (DPIA)",
                     "HIGH",
                     "PII or GDPR-regulated data requires a Data Protection Impact Assessment.",
-                    gdprApplies
+                    gdprApplies,
+                    "DPIA procedure, data-flow mapping"
             ));
         }
     }
 
     private void applyThirdPartyRiskRules(Assessment a, List<ScopeItem> items) {
-        if (a.isThirdPartyIntegrations()) {
+        if (applies(a.getThirdPartyIntegrations())) {
             items.add(new ScopeItem(
                     "Third-Party / Supply Chain Risk Assessment",
                     a.getCriticality() == CriticalityLevel.CRITICAL ? "HIGH" : "MEDIUM",
                     "Third-party integrations introduce supply chain risk — vendor security posture and data-sharing agreements must be reviewed.",
-                    false
+                    false,
+                    "SBOM analysis, dependency scanning"
             ));
         }
         if (a.getAssetType() == AssetType.THIRD_PARTY_SERVICE) {
@@ -196,7 +216,8 @@ public class ScopeEvaluationService {
                     "Vendor Security Assessment",
                     criticalityToPriority(a.getCriticality()),
                     "Third-party service — vendor SOC 2/ISO 27001 reports and contractual security obligations must be reviewed.",
-                    true
+                    true,
+                    "Review of audit reports (SOC 2, ISO/IEC 27001) and contracts"
             ));
         }
     }
@@ -207,7 +228,8 @@ public class ScopeEvaluationService {
                     "Physical Security Review",
                     criticalityToPriority(a.getCriticality()),
                     "Physical/IoT asset requires review of physical access controls, tamper protection, and environment security.",
-                    a.getCriticality() == CriticalityLevel.CRITICAL
+                    a.getCriticality() == CriticalityLevel.CRITICAL,
+                    "On-site checklist"
             ));
         }
     }
@@ -219,7 +241,8 @@ public class ScopeEvaluationService {
                     "Business Continuity & Disaster Recovery Testing",
                     "HIGH",
                     "High availability requirement and/or catastrophic business impact mandates BC/DR validation.",
-                    a.getCriticality() == CriticalityLevel.CRITICAL
+                    a.getCriticality() == CriticalityLevel.CRITICAL,
+                    "Plan review, failover test"
             ));
         }
     }
@@ -232,7 +255,8 @@ public class ScopeEvaluationService {
                     "Cloud Security Assessment (CSPM / CIS Cloud Benchmarks)",
                     criticalityToPriority(a.getCriticality()),
                     "Cloud-hosted asset requires review of IAM policies, storage permissions, network security groups, and logging.",
-                    a.getCriticality() == CriticalityLevel.CRITICAL || a.getCriticality() == CriticalityLevel.HIGH
+                    a.getCriticality() == CriticalityLevel.CRITICAL || a.getCriticality() == CriticalityLevel.HIGH,
+                    "Prowler, ScoutSuite, Checkov"
             ));
         }
     }
@@ -244,7 +268,8 @@ public class ScopeEvaluationService {
                     "Social Engineering / Phishing Assessment",
                     "MEDIUM",
                     "Personnel assets or high-value targets require evaluation of human-factor security awareness.",
-                    false
+                    false,
+                    "Phishing simulation, awareness review"
             ));
         }
     }
@@ -258,45 +283,56 @@ public class ScopeEvaluationService {
         };
     }
 
-    private String computeOverallRisk(Assessment a) {
-        int score = 0;
-        score += switch (a.getCriticality()) {
+    /** UNKNOWN is treated as the less favourable case: the condition is assumed to apply. */
+    private boolean applies(Answer answer) {
+        return answer != Answer.NO;
+    }
+
+    private List<ScoreFactor> computeScoreFactors(Assessment a) {
+        List<ScoreFactor> factors = new ArrayList<>();
+        factors.add(new ScoreFactor("Criticality: " + a.getCriticality(), switch (a.getCriticality()) {
             case CRITICAL -> 40;
             case HIGH -> 30;
             case MEDIUM -> 20;
             case LOW -> 10;
-        };
-        score += switch (a.getBusinessImpact()) {
+        }));
+        factors.add(new ScoreFactor("Business impact: " + a.getBusinessImpact(), switch (a.getBusinessImpact()) {
             case CATASTROPHIC -> 30;
             case HIGH -> 20;
             case MEDIUM -> 10;
             case LOW -> 5;
-        };
-        if (a.isInternetFacing()) score += 15;
+        }));
+        if (a.isInternetFacing()) factors.add(new ScoreFactor("Reachable from the internet", 15));
         if (a.getDataTypes() != null) {
-            if (a.getDataTypes().contains(DataClassification.PII)) score += 5;
-            if (a.getDataTypes().contains(DataClassification.FINANCIAL)) score += 5;
-            if (a.getDataTypes().contains(DataClassification.HEALTH)) score += 5;
-            if (a.getDataTypes().contains(DataClassification.CLASSIFIED)) score += 10;
+            if (a.getDataTypes().contains(DataClassification.PII)) factors.add(new ScoreFactor("Personal data", 5));
+            if (a.getDataTypes().contains(DataClassification.FINANCIAL)) factors.add(new ScoreFactor("Financial data", 5));
+            if (a.getDataTypes().contains(DataClassification.HEALTH)) factors.add(new ScoreFactor("Health data", 5));
+            if (a.getDataTypes().contains(DataClassification.CLASSIFIED)) factors.add(new ScoreFactor("Classified data", 10));
         }
-        if (!a.isExistingSecurityControls()) score += 10;
+        if (a.getExistingSecurityControls() != Answer.YES) {
+            factors.add(new ScoreFactor("No confirmed security controls", 10));
+        }
+        return factors;
+    }
 
+    private String tierFor(int score) {
         if (score >= 80) return "CRITICAL";
         if (score >= 60) return "HIGH";
         if (score >= 40) return "MEDIUM";
         return "LOW";
     }
 
-    private String buildSummary(Assessment a, List<ScopeItem> items) {
+    private String buildSummary(Assessment a, List<ScopeItem> items, int score) {
         long mandatoryCount = items.stream().filter(ScopeItem::isMandatory).count();
         return String.format(
                 "Assessment for '%s' (%s) has identified %d testing area(s) in scope, of which %d are mandatory. " +
-                        "Overall risk rating: %s.",
+                        "Overall risk rating: %s (%d points).",
                 a.getAssetName(),
                 a.getAssetType().name().replace("_", " "),
                 items.size(),
                 mandatoryCount,
-                computeOverallRisk(a)
+                tierFor(score),
+                score
         );
     }
 }

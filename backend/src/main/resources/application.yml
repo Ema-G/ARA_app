@@ -11,10 +11,7 @@ spring:
     password:
   h2:
     console:
-      enabled: true
-      path: /h2-console
-      settings:
-        web-allow-others: true
+      enabled: false
   jpa:
     database-platform: org.hibernate.dialect.H2Dialect
     hibernate:
@@ -39,7 +36,7 @@ spring:
 
 ara:
   jwt:
-    secret: ${JWT_SECRET:YXJhU2VjcmV0S2V5TXVzdEJlQXRMZWFzdDI1NkJpdHNMb25nRm9ySFMyNTZQcm9kdWN0aW9uQ2hhbmdlVGhpcw==}
+    secret: ${JWT_SECRET:}
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}
   mail:
     results-recipient: ema.georgiev@gmail.com

@@ -61,12 +61,23 @@ public class Assessment {
     @Enumerated(EnumType.STRING)
     private AvailabilityRequirement availabilityRequirement;
 
-    private boolean internetFacing;
-    private boolean thirdPartyIntegrations;
-    private boolean customDeveloped;
-    private boolean recentChanges;
+    @NotNull
+    @Enumerated(EnumType.STRING)
+    private Answer thirdPartyIntegrations;
+
+    @NotNull
+    @Enumerated(EnumType.STRING)
+    private Answer customDeveloped;
+
+    @NotNull
+    @Enumerated(EnumType.STRING)
+    private Answer recentChanges;
+
+    @NotNull
+    @Enumerated(EnumType.STRING)
+    private Answer existingSecurityControls;
+
     private boolean previouslyAssessed;
-    private boolean existingSecurityControls;
 
     private String additionalContext;
 
@@ -90,6 +101,11 @@ public class Assessment {
         IT_SYSTEM, WEB_APPLICATION, API_SERVICE, DATABASE,
         CLOUD_INFRASTRUCTURE, PHYSICAL_ASSET, DATA_ASSET,
         FINANCIAL_SYSTEM, IOT_DEVICE, THIRD_PARTY_SERVICE, PERSONNEL
+    }
+
+    /** Explicit answer to a yes/no question. UNKNOWN is evaluated as the less favourable case. */
+    public enum Answer {
+        YES, NO, UNKNOWN
     }
 
     public enum CriticalityLevel {
@@ -165,23 +181,25 @@ public class Assessment {
     public AvailabilityRequirement getAvailabilityRequirement() { return availabilityRequirement; }
     public void setAvailabilityRequirement(AvailabilityRequirement availabilityRequirement) { this.availabilityRequirement = availabilityRequirement; }
 
-    public boolean isInternetFacing() { return internetFacing; }
-    public void setInternetFacing(boolean internetFacing) { this.internetFacing = internetFacing; }
+    /** Derived from the mandatory network exposure, so the two can never contradict each other. */
+    public boolean isInternetFacing() {
+        return networkExposure == NetworkExposure.INTERNET_FACING || networkExposure == NetworkExposure.HYBRID;
+    }
 
-    public boolean isThirdPartyIntegrations() { return thirdPartyIntegrations; }
-    public void setThirdPartyIntegrations(boolean thirdPartyIntegrations) { this.thirdPartyIntegrations = thirdPartyIntegrations; }
+    public Answer getThirdPartyIntegrations() { return thirdPartyIntegrations; }
+    public void setThirdPartyIntegrations(Answer thirdPartyIntegrations) { this.thirdPartyIntegrations = thirdPartyIntegrations; }
 
-    public boolean isCustomDeveloped() { return customDeveloped; }
-    public void setCustomDeveloped(boolean customDeveloped) { this.customDeveloped = customDeveloped; }
+    public Answer getCustomDeveloped() { return customDeveloped; }
+    public void setCustomDeveloped(Answer customDeveloped) { this.customDeveloped = customDeveloped; }
 
-    public boolean isRecentChanges() { return recentChanges; }
-    public void setRecentChanges(boolean recentChanges) { this.recentChanges = recentChanges; }
+    public Answer getRecentChanges() { return recentChanges; }
+    public void setRecentChanges(Answer recentChanges) { this.recentChanges = recentChanges; }
 
     public boolean isPreviouslyAssessed() { return previouslyAssessed; }
     public void setPreviouslyAssessed(boolean previouslyAssessed) { this.previouslyAssessed = previouslyAssessed; }
 
-    public boolean isExistingSecurityControls() { return existingSecurityControls; }
-    public void setExistingSecurityControls(boolean existingSecurityControls) { this.existingSecurityControls = existingSecurityControls; }
+    public Answer getExistingSecurityControls() { return existingSecurityControls; }
+    public void setExistingSecurityControls(Answer existingSecurityControls) { this.existingSecurityControls = existingSecurityControls; }
 
     public String getAdditionalContext() { return additionalContext; }
     public void setAdditionalContext(String additionalContext) { this.additionalContext = additionalContext; }

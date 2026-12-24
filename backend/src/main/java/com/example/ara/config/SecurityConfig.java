@@ -43,14 +43,12 @@ public class SecurityConfig {
             .csrf(AbstractHttpConfigurer::disable)
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .headers(h -> h.frameOptions(f -> f.sameOrigin())) // allow H2 console iframe
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(
                     "/api/auth/**",
                     "/api/push/vapid-key",
                     "/actuator/health",
-                    "/actuator/info",
-                    "/h2-console/**"
+                    "/actuator/info"
                 ).permitAll()
                 .anyRequest().authenticated()
             )
