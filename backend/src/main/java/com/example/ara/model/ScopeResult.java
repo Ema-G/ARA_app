@@ -20,6 +20,11 @@ public class ScopeResult {
     @CollectionTable(name = "scope_items", joinColumns = @JoinColumn(name = "scope_result_id"))
     private List<ScopeItem> scopeItems;
 
+    @ElementCollection
+    @CollectionTable(name = "score_factors", joinColumns = @JoinColumn(name = "scope_result_id"))
+    private List<ScoreFactor> scoreFactors;
+
+    private int riskScore;
     private String riskRating;
     private String summary;
 
@@ -37,14 +42,16 @@ public class ScopeResult {
         private String priority;
         private String rationale;
         private boolean mandatory;
+        private String tools;
 
         public ScopeItem() {}
 
-        public ScopeItem(String testArea, String priority, String rationale, boolean mandatory) {
+        public ScopeItem(String testArea, String priority, String rationale, boolean mandatory, String tools) {
             this.testArea = testArea;
             this.priority = priority;
             this.rationale = rationale;
             this.mandatory = mandatory;
+            this.tools = tools;
         }
 
         public String getTestArea() { return testArea; }
@@ -58,6 +65,29 @@ public class ScopeResult {
 
         public boolean isMandatory() { return mandatory; }
         public void setMandatory(boolean mandatory) { this.mandatory = mandatory; }
+
+        public String getTools() { return tools; }
+        public void setTools(String tools) { this.tools = tools; }
+    }
+
+    /** One contribution to the risk score, so that every rating can be checked by hand. */
+    @Embeddable
+    public static class ScoreFactor {
+        private String factor;
+        private int points;
+
+        public ScoreFactor() {}
+
+        public ScoreFactor(String factor, int points) {
+            this.factor = factor;
+            this.points = points;
+        }
+
+        public String getFactor() { return factor; }
+        public void setFactor(String factor) { this.factor = factor; }
+
+        public int getPoints() { return points; }
+        public void setPoints(int points) { this.points = points; }
     }
 
     public Long getId() { return id; }
@@ -68,6 +98,12 @@ public class ScopeResult {
 
     public List<ScopeItem> getScopeItems() { return scopeItems; }
     public void setScopeItems(List<ScopeItem> scopeItems) { this.scopeItems = scopeItems; }
+
+    public List<ScoreFactor> getScoreFactors() { return scoreFactors; }
+    public void setScoreFactors(List<ScoreFactor> scoreFactors) { this.scoreFactors = scoreFactors; }
+
+    public int getRiskScore() { return riskScore; }
+    public void setRiskScore(int riskScore) { this.riskScore = riskScore; }
 
     public String getRiskRating() { return riskRating; }
     public void setRiskRating(String riskRating) { this.riskRating = riskRating; }

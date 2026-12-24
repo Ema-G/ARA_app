@@ -5,17 +5,24 @@ import com.example.ara.model.ScopeResult;
 import com.example.ara.model.ScopeResult.ScopeItem;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
 public class EmailService {
+
+    private static final Logger log = LoggerFactory.getLogger(EmailService.class);
 
     private final JavaMailSender mailSender;
 
@@ -46,8 +53,9 @@ public class EmailService {
                     assessment.getAssetName(), result.getRiskRating()));
             helper.setText(buildScopeHtml(assessment, result), true);
             mailSender.send(message);
-        } catch (MessagingException e) {
-            // Log but don't fail the user's request — email is best-effort
+        } catch (MessagingException | MailException e) {
+            // Don't fail the user's request, but leave a trace: the report did not reach the team
+            log.error("Scope report for assessment {} could not be sent", assessment.getId(), e);
         }
     }
 
@@ -62,8 +70,9 @@ public class EmailService {
             helper.setSubject("[ARA] Password Reset Request");
             helper.setText(buildResetHtml(fullName, resetLink), true);
             mailSender.send(message);
-        } catch (MessagingException e) {
-            // Silent — user sees generic success message regardless
+        } catch (MessagingException | MailException e) {
+            // The user sees the generic success message regardless
+            log.error("Password reset email could not be sent", e);
         }
     }
 
@@ -97,20 +106,23 @@ public class EmailService {
                "<tr><td style='padding:28px 32px 0'>" +
                "<h2 style='margin:0 0 14px;font-size:17px;color:#f1f5f9'>Asset Details</h2>" +
                "<table width='100%' cellpadding='0' cellspacing='0' style='font-size:14px'>" +
-               detailRow("Asset Name",      a.getAssetName()) +
-               detailRow("Asset Owner",     a.getAssetOwner()) +
-               detailRow("Department",      a.getDepartment()) +
+               detailRow("Asset Name",      esc(a.getAssetName())) +
+               detailRow("Asset Owner",     esc(a.getAssetOwner())) +
+               detailRow("Department",      esc(a.getDepartment())) +
                detailRow("Asset Type",      a.getAssetType().name().replace("_", " ")) +
                detailRow("Criticality",     a.getCriticality().name()) +
                detailRow("Network Exposure",a.getNetworkExposure().name().replace("_", " ")) +
-               detailRow("Submitted By",    a.getSubmittedByEmail() != null ? a.getSubmittedByEmail() : "—") +
+               detailRow("Submitted By",    a.getSubmittedByEmail() != null ? esc(a.getSubmittedByEmail()) : "—") +
                detailRow("Submitted At",    a.getCreatedAt().format(FORMATTER)) +
                "</table></td></tr>" +
 
                // Summary
                "<tr><td style='padding:20px 32px 0'>" +
                "<div style='background:#0f172a;border-left:4px solid #3b82f6;padding:14px 16px;border-radius:0 8px 8px 0;font-size:14px;color:#cbd5e1;line-height:1.6'>" +
-               r.getSummary() + "</div></td></tr>" +
+               esc(r.getSummary()) + "</div></td></tr>" +
+
+               // Score composition and uncertain answers
+               buildScoreHtml(a, r) +
 
                // Mandatory items
                buildSectionHtml("Mandatory Test Areas (" + mandatory.size() + ")", mandatory) +
@@ -144,11 +156,35 @@ public class EmailService {
               .append(";color:#fff;font-size:10px;font-weight:700;padding:2px 10px;border-radius:99px;text-transform:uppercase'>")
               .append(item.getPriority()).append("</span></td></tr>")
               .append("<tr><td colspan='2' style='padding-top:5px;font-size:12px;color:#94a3b8'>")
-              .append(item.getRationale()).append("</td></tr>")
+              .append(esc(item.getRationale()))
+              .append("<br><span style='color:#cbd5e1'>Tools: ").append(esc(item.getTools())).append("</span></td></tr>")
               .append("</table></div>");
         }
         sb.append("</td></tr>");
         return sb.toString();
+    }
+
+    private static String esc(String value) {
+        return value == null ? "" : HtmlUtils.htmlEscape(value);
+    }
+
+    private String buildScoreHtml(Assessment a, ScopeResult r) {
+        StringBuilder sb = new StringBuilder("<tr><td style='padding:22px 32px 0'>")
+          .append("<h2 style='margin:0 0 10px;font-size:15px;color:#f1f5f9'>Risk Score: ").append(r.getRiskScore()).append(" points</h2>")
+          .append("<table width='100%' cellpadding='0' cellspacing='0' style='font-size:13px'>");
+        r.getScoreFactors().forEach(f -> sb.append(detailRow(esc(f.getFactor()), "+" + f.getPoints())));
+        sb.append("</table><p style='margin:8px 0 0;font-size:12px;color:#94a3b8'>Tiers: CRITICAL from 80, HIGH from 60, MEDIUM from 40.</p>");
+
+        List<String> unknown = new ArrayList<>();
+        if (a.getCustomDeveloped() == Assessment.Answer.UNKNOWN) unknown.add("custom development");
+        if (a.getThirdPartyIntegrations() == Assessment.Answer.UNKNOWN) unknown.add("third-party integrations");
+        if (a.getRecentChanges() == Assessment.Answer.UNKNOWN) unknown.add("recent changes");
+        if (a.getExistingSecurityControls() == Assessment.Answer.UNKNOWN) unknown.add("existing security controls");
+        if (!unknown.isEmpty()) {
+            sb.append("<p style='margin:10px 0 0;font-size:13px;color:#fbbf24'>To confirm with the owner (answered \"not sure\", evaluated as the less favourable case): ")
+              .append(String.join(", ", unknown)).append(".</p>");
+        }
+        return sb.append("</td></tr>").toString();
     }
 
     private String detailRow(String label, String value) {
@@ -176,7 +212,7 @@ public class EmailService {
                "</td></tr>" +
                "<tr><td style='padding:32px'>" +
                "<h2 style='margin:0 0 16px;font-size:18px'>Password Reset Request</h2>" +
-               "<p style='color:#94a3b8;font-size:14px;line-height:1.7'>Hi " + fullName + ",</p>" +
+               "<p style='color:#94a3b8;font-size:14px;line-height:1.7'>Hi " + esc(fullName) + ",</p>" +
                "<p style='color:#94a3b8;font-size:14px;line-height:1.7'>We received a request to reset your ARA account password. Click the button below to set a new password. This link expires in <strong style='color:#f1f5f9'>1 hour</strong>.</p>" +
                "<div style='text-align:center;margin:28px 0'>" +
                "<a href='" + resetLink + "' style='background:#3b82f6;color:#fff;text-decoration:none;font-weight:600;padding:12px 32px;border-radius:8px;font-size:15px;display:inline-block'>Reset My Password</a>" +
