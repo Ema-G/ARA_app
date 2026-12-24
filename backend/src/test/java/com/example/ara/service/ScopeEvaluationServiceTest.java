@@ -80,4 +80,19 @@ class ScopeEvaluationServiceTest {
                     .forEach(i -> assertFalse(i.getTools() == null || i.getTools().isBlank(), i.getTestArea()));
         }
     }
+
+    @Test
+    void databaseReviewIsNotProposedForPeopleOrPhysicalAssets() { // F6
+        for (AssetType type : List.of(AssetType.PERSONNEL, AssetType.PHYSICAL_ASSET)) {
+            Assessment a = asset(type, CriticalityLevel.HIGH, NetworkExposure.AIR_GAPPED);
+            a.setDataTypes(List.of(DataClassification.CREDENTIALS));
+            assertTrue(find(service.evaluate(a), "Database Security Review").isEmpty());
+        }
+    }
+
+    @Test
+    void infrastructureReviewIsMandatoryFromHighCriticality() { // F7
+        assertTrue(find(service.evaluate(asset(AssetType.IT_SYSTEM, CriticalityLevel.HIGH, NetworkExposure.INTRANET_ONLY)), "Infrastructure").orElseThrow().isMandatory());
+        assertFalse(find(service.evaluate(asset(AssetType.IT_SYSTEM, CriticalityLevel.MEDIUM, NetworkExposure.INTRANET_ONLY)), "Infrastructure").orElseThrow().isMandatory());
+    }
 }

@@ -115,6 +115,9 @@ public class ScopeEvaluationService {
     }
 
     private void applyDatabaseSecurityRules(Assessment a, List<ScopeItem> items) {
+        // Not meaningful for people or physical objects, whatever data they are associated with
+        if (a.getAssetType() == AssetType.PERSONNEL || a.getAssetType() == AssetType.PHYSICAL_ASSET) return;
+
         boolean sensitiveData = a.getDataTypes() != null && (
                 a.getDataTypes().contains(DataClassification.PII)
                         || a.getDataTypes().contains(DataClassification.FINANCIAL)
@@ -164,7 +167,7 @@ public class ScopeEvaluationService {
                     "Infrastructure & Configuration Review (CIS Benchmarks)",
                     criticalityToPriority(a.getCriticality()),
                     "Infrastructure assets require hardening verification against CIS benchmarks and security baselines.",
-                    false,
+                    a.getCriticality() == CriticalityLevel.CRITICAL || a.getCriticality() == CriticalityLevel.HIGH,
                     "CIS-CAT, OpenSCAP, Lynis"
             ));
         }
